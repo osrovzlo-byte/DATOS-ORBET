@@ -321,23 +321,23 @@ function parsearTablaOficialHTML(html, loteriaKey) {
 
           let num = '';
           let name = '';
-          const match = rawAnimalText.match(/^(\d+|00|0)\s*[-–—]\s*(.+)$/i);
+          const match = rawAnimalText.match(/^(\d+|00|0|[A-Z]+)\s*[-–—]\s*(.+)$/i);
           if (match) {
-            num = match[1];
+            num = match[1].trim();
             name = match[2].trim();
           } else {
             num = rawAnimalText.replace(/[^\d]/g, '');
             name = rawAnimalText.replace(/[\d\s-]/g, '').trim();
           }
 
-          if (num.length === 1 && num !== '0') num = '0' + num;
+          if (/^\d$/.test(num) && num !== '0') num = '0' + num;
           const canonicalName = CANONICAL_NAMES_MAP[num] || name || `Animal ${num}`;
           const diasSinSalir = parseInt(rawDiasText, 10);
 
           if (!isNaN(diasSinSalir)) {
-            // Fecha aproximada referencial para mostrar en UI
+            // Fecha aproximada local referencial para mostrar en UI
             const d = new Date(Date.now() - (diasSinSalir * 86400000));
-            const fechaUltima = d.toISOString().split('T')[0];
+            const fechaUltima = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
             items.push({
               numero: num,
@@ -408,16 +408,16 @@ function parsearTablaOficialHTML(html, loteriaKey) {
 
           let num = '';
           let name = '';
-          const match = rawAnimalText.match(/^(\d+|00|0)\s*[-–—]\s*(.+)$/i);
+          const match = rawAnimalText.match(/^(\d+|00|0|[A-Z]+)\s*[-–—]\s*(.+)$/i);
           if (match) {
-            num = match[1];
+            num = match[1].trim();
             name = match[2].trim();
           } else {
             num = rawAnimalText.replace(/[^\d]/g, '');
             name = rawAnimalText.replace(/[\d\s-]/g, '').trim();
           }
 
-          if (num.length === 1 && num !== '0') num = '0' + num;
+          if (/^\d$/.test(num) && num !== '0') num = '0' + num;
           const canonicalName = CANONICAL_NAMES_MAP[num] || name || `Animal ${num}`;
           const diasSinSalir = parseInt(rawDiasText, 10);
 

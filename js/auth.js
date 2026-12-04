@@ -964,9 +964,9 @@ async function handleAuthSubmit(event) {
       if (typeof renderUsersListUI === 'function') {
         try { renderUsersListUI(); } catch (_) {}
       }
-      if (typeof renderLotteryView === 'function') {
+      if (typeof renderHotNumbersView === 'function') {
         try {
-          renderLotteryView();
+          renderHotNumbersView();
         } catch (err) {
           console.warn('Error no bloqueante al renderizar vista:', err);
         }

@@ -47,9 +47,9 @@ document.addEventListener('DOMContentLoaded', () => {
   if (dateEndInput) dateEndInput.value = today;
   if (manualDateInput) manualDateInput.value = today;
 
-  // 6. Renderizar vista de resultados inicial si está autenticado
+  // 6. Renderizar vista inicial (Números Calientes) si está autenticado
   if (typeof AuthManager === 'undefined' || AuthManager.isAuthenticated()) {
-    renderLotteryView();
+    renderHotNumbersView();
   }
 
   // 7. Generar triángulo inicial con fecha de hoy
@@ -111,8 +111,6 @@ function switchView(viewId, tabBtn) {
     renderHotNumbersView();
   } else if (viewId === 'view-juego-activo') {
     renderJuegoActivoView();
-  } else if (viewId === 'view-lotteries') {
-    renderLotteryView();
   } else if (viewId === 'view-play-safe') {
     if (typeof PlaySafeEngine !== 'undefined') {
       PlaySafeEngine.init();
@@ -140,7 +138,7 @@ function populateLotterySelects() {
   const selectJA = document.getElementById('ja-lottery-select');
   const selectManual = document.getElementById('manual-lottery-select');
 
-  if (!selectMain) return;
+  if (!selectMain && !selectHot && !selectJA && !selectManual) return;
 
   const animalitosList = lotteries.filter((l) => l.category === 'Animalitos');
   const tradicionalesList = lotteries.filter((l) => l.category !== 'Animalitos');
@@ -165,8 +163,10 @@ function populateLotterySelects() {
   `;
 
   const optionsHtml = buildOptions();
-  selectMain.innerHTML = optionsHtml;
-  selectMain.value = currentLotteryId;
+  if (selectMain) {
+    selectMain.innerHTML = optionsHtml;
+    selectMain.value = currentLotteryId;
+  }
 
   if (selectHot) {
     selectHot.innerHTML = optionsHtml;
@@ -311,6 +311,18 @@ async function onJALotteryChange(event) {
   if (selectHot) selectHot.value = currentLotteryId;
 
   renderJuegoActivoView();
+
+  // Sincronizar en segundo plano si la caché falta, es canónica o tiene >2 min de antigüedad
+  if (typeof LotterySyncQueue !== 'undefined') {
+    const cached = (typeof getCachedLotteryStats === 'function')
+      ? getCachedLotteryStats(currentLotteryId)
+      : null;
+    const ageMs = (cached && cached.savedAt) ? (Date.now() - cached.savedAt) : Infinity;
+    if (!cached || cached.isInitialCanonical || ageMs > 120000) {
+      updateSyncStatusBadge('syncing');
+      LotterySyncQueue.enqueue(currentLotteryId, true);
+    }
+  }
 }
 
 async function retryFetchCurrentLottery() {
@@ -375,6 +387,7 @@ function applyCustomDateRange() {
 // RENDERIZADO DE RESULTADOS Y ESTADÍSTICAS
 // ==========================================================================
 async function renderLotteryView(forceRefresh = false) {
+  if (!document.getElementById('view-lotteries')) return;
   const lotto = await DatosOrbetDB.fetchResultados(currentLotteryId, forceRefresh);
   if (!lotto) return;
 
@@ -621,6 +634,20 @@ function renderJuegoActivoView() {
   const container = document.getElementById('juego-activo-container');
   if (!container || typeof JuegoActivoEngine === 'undefined') return;
 
+  // Asegurar que la lotería actual tenga estadísticas en caché o en cola de refresco
+  if (typeof LotterySyncQueue !== 'undefined') {
+    const normKey = (typeof normalizarLoteriaKey === 'function')
+      ? normalizarLoteriaKey(currentLotteryId)
+      : currentLotteryId;
+    const cached = (typeof getCachedLotteryStats === 'function')
+      ? getCachedLotteryStats(normKey)
+      : null;
+    const ageMs = (cached && cached.savedAt) ? (Date.now() - cached.savedAt) : Infinity;
+    if (!cached || cached.isInitialCanonical || ageMs > 120000) {
+      LotterySyncQueue.enqueue(normKey, true);
+    }
+  }
+
   const pronostico = JuegoActivoEngine.generatePronosticos(currentLotteryId);
 
   container.innerHTML = `
@@ -864,10 +891,9 @@ async function handleLiveSync() {
   if (statusText) statusText.textContent = 'Sincronizando con web oficial...';
 
   try {
-    DatosOrbetDB.invalidateCache(currentLotteryId);
-    await obtenerEstadisticasPorLoteria(currentLotteryId);
-    await renderLotteryView();
+    await obtenerEstadisticasPorLoteria(currentLotteryId, true);
     await renderHotNumbersView();
+    renderJuegoActivoView();
 
     if (btn) {
       btn.innerHTML = '✅ Al Día';
@@ -1527,11 +1553,10 @@ function initPullToRefresh() {
       const text = indicator.querySelector('.pull-text');
       if (text) text.textContent = 'Sincronizando con web oficial...';
 
-      // Invalidar caché forzadamente y consultar datos dinámicos
-      DatosOrbetDB.invalidateCache(currentLotteryId);
-      await obtenerEstadisticasPorLoteria(currentLotteryId);
-      await renderLotteryView();
+      // Consultar datos frescos en vivo sin borrar caché previa por si falla la red
+      await obtenerEstadisticasPorLoteria(currentLotteryId, true);
       await renderHotNumbersView();
+      renderJuegoActivoView();
 
       PaymentsAndWhatsApp.showToast('✅ Estadísticas sincronizadas en vivo');
       setTimeout(() => {
@@ -1568,10 +1593,10 @@ function setupHourlyAutoRefresh() {
 
         // Re-renderizado sin parpadeos ni salto de pantalla
         const activeSec = document.querySelector('.view-section.active');
-        if (activeSec && activeSec.id === 'view-lotteries') {
-          renderLotteryView();
-        } else if (activeSec && activeSec.id === 'view-hot-numbers') {
+        if (activeSec && activeSec.id === 'view-hot-numbers') {
           renderHotNumbersView();
+        } else if (activeSec && activeSec.id === 'view-juego-activo') {
+          renderJuegoActivoView();
         }
       }
     });

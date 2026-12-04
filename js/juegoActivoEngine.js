@@ -6,13 +6,107 @@
 
 class JuegoActivoEngine {
   /**
+   * Devuelve la fecha local en formato YYYY-MM-DD (evita saltos de día por UTC)
+   */
+  static getLocalDateISO(dateObj = new Date()) {
+    const y = dateObj.getFullYear();
+    const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+    const d = String(dateObj.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  /**
+   * Normaliza el número del animalito preservando '0' (Delfín), '00' (Ballena) y letras
+   */
+  static normalizeAnimalNum(rawNum) {
+    if (rawNum === null || rawNum === undefined) return '';
+    const s = String(rawNum).trim().toUpperCase();
+    if (!s) return '';
+    if (s === '00' || s === '0') return s;
+    if (/^\d+$/.test(s) && s.length === 1) return '0' + s;
+    return s;
+  }
+
+  /**
+   * Obtiene el listado ordenado de calientes (mayor retraso primero) y el conjunto
+   * de números que ya salieron durante el día de hoy para esa lotería.
+   */
+  static getOfficialStatsSnapshot(loteriaKey, targetDate = new Date()) {
+    const key = (typeof normalizarLoteriaKey === 'function')
+      ? normalizarLoteriaKey(loteriaKey)
+      : loteriaKey;
+    const todayLocal = this.getLocalDateISO(targetDate);
+
+    let statsData = null;
+    if (typeof getCachedLotteryStats === 'function') {
+      statsData = getCachedLotteryStats(key);
+    }
+    if ((!statsData || statsData.length === 0) && typeof generarDatosCanonicosBase === 'function') {
+      statsData = generarDatosCanonicosBase(key);
+    }
+
+    const drawnTodaySet = new Set();
+    let cacheIsFromToday = false;
+
+    if (statsData && statsData.timestamp) {
+      const tsDate = new Date(statsData.timestamp);
+      if (!isNaN(tsDate.getTime())) {
+        cacheIsFromToday = (this.getLocalDateISO(tsDate) === todayLocal);
+      }
+    }
+
+    const items = Array.isArray(statsData) ? statsData : [];
+    items.forEach((item) => {
+      const n = this.normalizeAnimalNum(item.numero !== undefined ? item.numero : item.key);
+      if (!n) return;
+
+      const fechaItem = String(item.fechaUltimaSalida || '').trim();
+      const isZeroDaysToday = (
+        !statsData.isInitialCanonical &&
+        cacheIsFromToday &&
+        typeof item.diasSinSalir === 'number' &&
+        item.diasSinSalir === 0
+      );
+
+      if (fechaItem === todayLocal || isZeroDaysToday) {
+        drawnTodaySet.add(n);
+      }
+    });
+
+    if (typeof DatosOrbetDB !== 'undefined' && typeof DatosOrbetDB.getLottery === 'function') {
+      const lotto = DatosOrbetDB.getLottery(key);
+      if (lotto && Array.isArray(lotto.results)) {
+        lotto.results.forEach((r) => {
+          if (r && r.date === todayLocal && r.number !== undefined) {
+            const rn = this.normalizeAnimalNum(r.number);
+            if (rn) drawnTodaySet.add(rn);
+          }
+        });
+      }
+    }
+
+    const sortedHot = [...items].sort((a, b) => {
+      const da = typeof a.diasSinSalir === 'number' ? a.diasSinSalir : -1;
+      const db = typeof b.diasSinSalir === 'number' ? b.diasSinSalir : -1;
+      if (db !== da) return db - da;
+      return (a.rank || 999) - (b.rank || 999);
+    });
+
+    return {
+      sortedHot,
+      drawnTodaySet,
+      todayLocal
+    };
+  }
+
+  /**
    * Genera los pronósticos y juegos de datos alternativos para una lotería y fecha dada
    */
   static generatePronosticos(loteriaKey = 'guacharoactivo', customDate = null) {
-    const key = (typeof normalizarLoteriaKey === 'function') 
-      ? normalizarLoteriaKey(loteriaKey) 
+    const key = (typeof normalizarLoteriaKey === 'function')
+      ? normalizarLoteriaKey(loteriaKey)
       : loteriaKey;
-      
+
     const config = (typeof LOTERIAS_CONFIG !== 'undefined' && LOTERIAS_CONFIG[key])
       ? LOTERIAS_CONFIG[key]
       : { nombre: 'Guácharo Activo', type: 'animalitos_75', maxNumber: 75 };
@@ -33,6 +127,13 @@ class JuegoActivoEngine {
       universe = ANIMALITOS_40_LIST;
     }
 
+    const universeMap = new Map();
+    universe.forEach((u) => {
+      universeMap.set(this.normalizeAnimalNum(u.num), u);
+    });
+
+    const { sortedHot, drawnTodaySet } = this.getOfficialStatsSnapshot(key, dateObj);
+
     // Semilla determinística basada en fecha y lotería para consistencia diaria
     let seed = 0;
     const keyStr = `${key}-${year}-${month}-${day}`;
@@ -50,25 +151,75 @@ class JuegoActivoEngine {
       return universe[idx] || universe[0];
     };
 
-    // 1. DATO FIJO DEL DÍA (El animal con mayor fuerza)
-    const fijoIdx = Math.floor(pseudoRand(1) * universe.length);
-    const animalFijo = getAnimalAt(fijoIdx);
+    /**
+     * Selecciona un animalito del universo garantizando que NO haya salido hoy
+     * y evitando duplicados ya usados cuando haya opciones disponibles.
+     */
+    const pickEligibleAnimal = (startIndex, avoidNums = new Set()) => {
+      if (!universe.length) return { num: '0', name: 'Delfín' };
+      const base = Math.abs(startIndex) % universe.length;
+
+      for (let step = 0; step < universe.length; step++) {
+        const cand = universe[(base + step) % universe.length];
+        const cNum = this.normalizeAnimalNum(cand.num);
+        if (!drawnTodaySet.has(cNum) && !avoidNums.has(cNum)) {
+          return cand;
+        }
+      }
+
+      for (let step = 0; step < universe.length; step++) {
+        const cand = universe[(base + step) % universe.length];
+        const cNum = this.normalizeAnimalNum(cand.num);
+        if (!drawnTodaySet.has(cNum)) {
+          return cand;
+        }
+      }
+
+      return getAnimalAt(base);
+    };
+
+    // 1. DATO FIJO DEL DÍA: Siempre el #1 más caliente / enjaulado (con más días sin salir)
     const fijoProb = Math.floor(88 + pseudoRand(2) * 10); // 88% a 97%
     const schedules = config.schedules || ['10:00 AM', '01:00 PM', '04:00 PM'];
     const horarioFijo = schedules[Math.floor(pseudoRand(3) * schedules.length)];
 
-    // 2. LOS 2 MÁS FUERTES (La Morocha de Oro)
+    let animalFijo = null;
+    const hotTopCandidate = sortedHot.find((item) => {
+      const n = this.normalizeAnimalNum(item.numero !== undefined ? item.numero : item.key);
+      return n && !drawnTodaySet.has(n);
+    });
+
+    if (hotTopCandidate) {
+      const rawNum = hotTopCandidate.numero !== undefined ? hotTopCandidate.numero : hotTopCandidate.key;
+      const normNum = this.normalizeAnimalNum(rawNum);
+      const univEntry = universeMap.get(normNum);
+      animalFijo = {
+        num: normNum || String(rawNum),
+        name: hotTopCandidate.animal || hotTopCandidate.extra || (univEntry ? univEntry.name : `Animal ${normNum}`)
+      };
+    } else {
+      const fijoIdx = Math.floor(pseudoRand(1) * universe.length);
+      animalFijo = pickEligibleAnimal(fijoIdx);
+    }
+
+    const usedNums = new Set([this.normalizeAnimalNum(animalFijo.num)]);
+
+    // 2. LOS 2 MÁS FUERTES (La Morocha de Oro) - Sin repetir ni usar salidos hoy
     const morochaIdx1 = Math.floor(pseudoRand(4) * universe.length);
+    const animalMorocha1 = pickEligibleAnimal(morochaIdx1, usedNums);
+    usedNums.add(this.normalizeAnimalNum(animalMorocha1.num));
+
     let morochaIdx2 = Math.floor(pseudoRand(5) * universe.length);
     if (morochaIdx2 === morochaIdx1) morochaIdx2 = (morochaIdx1 + 5) % universe.length;
-    const animalMorocha1 = getAnimalAt(morochaIdx1);
-    const animalMorocha2 = getAnimalAt(morochaIdx2);
+    const animalMorocha2 = pickEligibleAnimal(morochaIdx2, usedNums);
+    usedNums.add(this.normalizeAnimalNum(animalMorocha2.num));
 
-    // 3. EL BOMBAZO / ANIMALITO SORPRESA (Tapado)
+    // 3. EL BOMBAZO / ANIMALITO SORPRESA (Tapado) - Sin usar salidos hoy
     const sorpresaIdx = Math.floor(pseudoRand(6) * universe.length);
-    const animalSorpresa = getAnimalAt(sorpresaIdx);
+    const animalSorpresa = pickEligibleAnimal(sorpresaIdx, usedNums);
+    usedNums.add(this.normalizeAnimalNum(animalSorpresa.num));
 
-    // 4. LA SERIE CALIENTE DEL DÍA
+    // 4. LA SERIE CALIENTE DEL DÍA (filtrando cualquier animalito que ya salió hoy)
     const seriesCatalogo = [
       {
         nombre: 'Serie de las Aves',
@@ -78,7 +229,8 @@ class JuegoActivoEngine {
           { num: '09', name: 'Águila' },
           { num: '14', name: 'Paloma' },
           { num: '17', name: 'Pavo' }
-        ]
+        ],
+        respaldo: ['39', '42', '45', '50', '51', '57', '64', '67', '71', '74', '21', '25']
       },
       {
         nombre: 'Serie de los Felinos',
@@ -88,7 +240,8 @@ class JuegoActivoEngine {
           { num: '10', name: 'Tigre' },
           { num: '11', name: 'Gato' },
           { num: '59', name: 'Pantera' }
-        ]
+        ],
+        respaldo: ['46', '68', '66', '15', '27', '16', '08']
       },
       {
         nombre: 'Serie de Cuadrúpedos',
@@ -98,7 +251,8 @@ class JuegoActivoEngine {
           { num: '12', name: 'Caballo' },
           { num: '18', name: 'Burro' },
           { num: '23', name: 'Cebra' }
-        ]
+        ],
+        respaldo: ['01', '19', '20', '22', '26', '34', '35', '29', '24']
       },
       {
         nombre: 'Serie Acuática',
@@ -108,19 +262,70 @@ class JuegoActivoEngine {
           { num: '0', name: 'Delfín' },
           { num: '30', name: 'Caimán' },
           { num: '33', name: 'Pescado' }
-        ]
+        ],
+        respaldo: ['06', '52', '56', '63', '73', '31']
       }
     ];
-    const serieSeleccionada = seriesCatalogo[Math.floor(pseudoRand(7) * seriesCatalogo.length)];
 
-    // 5. LA ESTRELLA DE LA SUERTE (PENTALFA: 5 animales)
+    const rawSerie = seriesCatalogo[Math.floor(pseudoRand(7) * seriesCatalogo.length)];
+    const serieUsedNums = new Set();
+    const serieAnimales = [];
+
+    rawSerie.animales.forEach((a) => {
+      const n = this.normalizeAnimalNum(a.num);
+      const univEntry = universeMap.get(n);
+      if (univEntry && !drawnTodaySet.has(n) && !serieUsedNums.has(n)) {
+        serieUsedNums.add(n);
+        serieAnimales.push(univEntry);
+      }
+    });
+
+    if (serieAnimales.length < 4 && Array.isArray(rawSerie.respaldo)) {
+      rawSerie.respaldo.forEach((bNum) => {
+        if (serieAnimales.length >= 4) return;
+        const n = this.normalizeAnimalNum(bNum);
+        const univEntry = universeMap.get(n);
+        if (univEntry && !drawnTodaySet.has(n) && !serieUsedNums.has(n)) {
+          serieUsedNums.add(n);
+          serieAnimales.push(univEntry);
+        }
+      });
+    }
+
+    if (serieAnimales.length < 4) {
+      for (let i = 0; i < universe.length && serieAnimales.length < 4; i++) {
+        const cand = universe[(Math.floor(pseudoRand(7 + i) * universe.length) + i) % universe.length];
+        const n = this.normalizeAnimalNum(cand.num);
+        if (!drawnTodaySet.has(n) && !serieUsedNums.has(n)) {
+          serieUsedNums.add(n);
+          serieAnimales.push(cand);
+        }
+      }
+    }
+
+    const serieSeleccionada = {
+      nombre: rawSerie.nombre,
+      icono: rawSerie.icono,
+      animales: serieAnimales
+    };
+
+    // 5. LA ESTRELLA DE LA SUERTE (PENTALFA: 5 animales sin repetir ni salidos hoy)
     const estrellaAnimals = [];
-    const usedIndices = new Set([fijoIdx, morochaIdx1, morochaIdx2, sorpresaIdx]);
-    for (let k = 8; estrellaAnimals.length < 5; k++) {
+    for (let k = 8; estrellaAnimals.length < 5 && k < 1000; k++) {
       const idx = Math.floor(pseudoRand(k) * universe.length);
-      if (!usedIndices.has(idx)) {
-        usedIndices.add(idx);
-        estrellaAnimals.push(getAnimalAt(idx));
+      const cand = getAnimalAt(idx);
+      const cNum = this.normalizeAnimalNum(cand.num);
+      if (!drawnTodaySet.has(cNum) && !usedNums.has(cNum)) {
+        usedNums.add(cNum);
+        estrellaAnimals.push(cand);
+      }
+    }
+    for (let i = 0; estrellaAnimals.length < 5 && i < universe.length; i++) {
+      const cand = universe[i];
+      const cNum = this.normalizeAnimalNum(cand.num);
+      if (!drawnTodaySet.has(cNum) && !usedNums.has(cNum)) {
+        usedNums.add(cNum);
+        estrellaAnimals.push(cand);
       }
     }
 
