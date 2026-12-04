@@ -216,158 +216,9 @@
       </div>
       
       <!-- ==========================================================
-           VISTA 1: RESULTADOS Y ESTADÍSTICAS POR LOTERÍA
+           VISTA 1: NÚMEROS CALIENTES / ENJAULADOS
            ========================================================== -->
-      <section id="view-lotteries" class="view-section active">
-        
-        <!-- Tarjeta Selector Desplegable de Lotería -->
-        <div class="lottery-selector-card">
-          <div class="lottery-selector-header-flex">
-            <label for="lottery-select">Lotería en Análisis:</label>
-            <span id="stats-sync-badge" class="sync-status-badge sync-status-online">🟢 En línea</span>
-          </div>
-          <div class="select-wrapper">
-            <select id="lottery-select" class="custom-select" onchange="onLotteryChange(event)">
-              <!-- Se puebla con las 14 loterías de LOTERIAS_CONFIG -->
-            </select>
-            <span class="select-arrow">▼</span>
-          </div>
-          <div class="lottery-badge-info" id="lottery-info-line">
-            <span id="lottery-country-desc">🐾 Guácharo Activo</span>
-            <span id="lottery-schedule-count">9 Sorteos Diarios</span>
-          </div>
-        </div>
-
-        <!-- Indicador de Carga (Loading Spinner) de Estadísticas - Oculto con SWR para evitar bloqueos visuales -->
-        <div id="stats-loading-box" class="stats-loading-box" style="display: none !important;">
-          <div class="spinner-ring"></div>
-          <p class="loading-text">Sincronizando en tiempo real con <strong id="loading-lottery-name">la web oficial</strong>...</p>
-        </div>
-
-        <!-- Mensaje de Error suprimido (SWR resiliente que preserva la vista sin interrupciones) -->
-        <div id="stats-error-box" class="stats-error-box" style="display: none !important;">
-          <span class="error-icon">⚠️</span>
-          <p class="error-text">No se pudieron sincronizar las estadísticas en tiempo real desde la web oficial. Intenta de nuevo.</p>
-          <button class="retry-btn" onclick="retryFetchCurrentLottery()">🔄 Reintentar</button>
-        </div>
-
-        <!-- Contenido Dinámico de Estadísticas (se oculta durante la carga) -->
-        <div id="lottery-stats-content">
-          
-          <!-- Botón Destacado: Números Calientes (Por Salir / Enjaulados) -->
-          <button class="hot-numbers-banner-btn" onclick="goToHotNumbersView()">
-            <div class="hot-btn-content">
-              <span class="hot-flame-icon">🔥</span>
-              <div class="hot-btn-text">
-                <span class="title">NÚMEROS CALIENTES / ENJAULADOS</span>
-                <span class="subtitle">Animalitos atrasados que no han salido o salen muy poco</span>
-              </div>
-            </div>
-            <span style="font-size: 1.3rem;">➔</span>
-          </button>
-
-          <!-- Filtros Temporales (Día, 2 Días, Semana, Mes, Año, Personalizado) -->
-          <div class="time-filter-section">
-            <div class="filter-title">
-              <span>📅</span> Período de Consulta:
-            </div>
-            <div class="pill-group">
-              <button class="filter-pill active" data-period="1_day" onclick="setTimeFilter('1_day', this)">Hoy (1 Día)</button>
-              <button class="filter-pill" data-period="2_days" onclick="setTimeFilter('2_days', this)">2 Días</button>
-              <button class="filter-pill" data-period="week" onclick="setTimeFilter('week', this)">Esta Semana</button>
-              <button class="filter-pill" data-period="month" onclick="setTimeFilter('month', this)">Este Mes</button>
-              <button class="filter-pill" data-period="year" onclick="setTimeFilter('year', this)">Este Año</button>
-              <button class="filter-pill" data-period="custom_days" onclick="setTimeFilter('custom_days', this)">Días Personalizados</button>
-              <button class="filter-pill" data-period="custom_range" onclick="setTimeFilter('custom_range', this)">Por Rango</button>
-            </div>
-
-            <!-- Caja de Días Personalizados -->
-            <div id="custom-days-box" class="custom-range-box">
-              <label style="font-size: 0.85rem; font-weight: 700; color: var(--color-azul-rey);">Cantidad de días a consultar:</label>
-              <div style="display: flex; gap: 8px; margin-top: 6px;">
-                <input type="number" id="input-custom-days" class="date-input" value="3" min="1" max="180" style="width: 100px;">
-                <button class="apply-range-btn" onclick="applyCustomDays()" style="margin-top: 0; flex: 1;">Consultar Días</button>
-              </div>
-            </div>
-
-            <!-- Caja de Rango de Fechas Personalizado -->
-            <div id="custom-range-box" class="custom-range-box">
-              <div class="range-inputs">
-                <div class="range-field">
-                  <label for="date-start">Fecha Desde:</label>
-                  <input type="date" id="date-start" class="date-input">
-                </div>
-                <div class="range-field">
-                  <label for="date-end">Fecha Hasta:</label>
-                  <input type="date" id="date-end" class="date-input">
-                </div>
-                <button class="apply-range-btn" onclick="applyCustomDateRange()">Aplicar Rango</button>
-              </div>
-            </div>
-          </div>
-
-          <!-- Resumen de Métricas (KPIs de la Lotería) -->
-          <div class="kpi-grid">
-            <div class="kpi-card kpi-drawn">
-              <span class="kpi-label">Han Salido</span>
-              <div class="kpi-value" id="kpi-drawn-count">0</div>
-              <div class="kpi-sub" id="kpi-drawn-sub">Animalitos distintos</div>
-            </div>
-            <div class="kpi-card kpi-repeated">
-              <span class="kpi-label">Se Repiten</span>
-              <div class="kpi-value" id="kpi-repeated-count">0</div>
-              <div class="kpi-sub">Salieron 2+ veces</div>
-            </div>
-            <div class="kpi-card kpi-not-drawn">
-              <span class="kpi-label">NO Han Salido</span>
-              <div class="kpi-value" id="kpi-not-drawn-count">0</div>
-              <div class="kpi-sub">Ausentes / Enjaulados</div>
-            </div>
-            <div class="kpi-card kpi-hot">
-              <span class="kpi-label">Calientes (Por Salir)</span>
-              <div class="kpi-value" id="kpi-hot-count">20</div>
-              <div class="kpi-sub">Con alta demora</div>
-            </div>
-          </div>
-
-          <!-- Lista de Sorteos Registrados en el Período -->
-          <div class="section-heading">
-            <h2><span>🎯</span> Sorteos en el Período (<span id="total-draws-label">0</span>)</h2>
-          </div>
-          <div class="draws-list-grid" id="draws-container"></div>
-
-          <!-- Tabla de Frecuencias y Salidas -->
-          <div class="section-heading">
-            <h2><span>📋</span> Números que Han Salido</h2>
-          </div>
-          <div class="stats-table-box">
-            <div class="stats-table-header">
-              <span>Número / Animal</span>
-              <span>Aciertos en Período</span>
-            </div>
-            <div id="stats-drawn-container"></div>
-          </div>
-
-          <!-- Tabla de Números Que NO Han Salido (Ausentes) -->
-          <div class="section-heading">
-            <h2><span>🔒</span> Números Que NO Han Salido (Enjaulados)</h2>
-          </div>
-          <div class="stats-table-box">
-            <div class="stats-table-header" style="background-color: #475569;">
-              <span>Animalito Ausente</span>
-              <span>Última Salida / Demora</span>
-            </div>
-            <div id="stats-not-drawn-container"></div>
-          </div>
-
-        </div>
-
-      </section>
-
-      <!-- ==========================================================
-           VISTA 2: NÚMEROS CALIENTES / ENJAULADOS
-           ========================================================== -->
-      <section id="view-hot-numbers" class="view-section">
+      <section id="view-hot-numbers" class="view-section active">
         
         <div class="payments-header-card" style="border-left-color: #ef4444; background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);">
           <h2 style="color: #f87171; display: flex; align-items: center; gap: 8px;">
@@ -913,11 +764,7 @@
 
     <!-- NAVEGACIÓN INFERIOR (ESTILO ANDROID) -->
     <nav class="bottom-nav">
-      <button class="nav-tab active" data-view="view-lotteries" onclick="switchView('view-lotteries', this)">
-        <span class="tab-icon">📊</span>
-        <span class="tab-label">Loterías</span>
-      </button>
-      <button class="nav-tab" data-view="view-hot-numbers" onclick="switchView('view-hot-numbers', this)">
+      <button class="nav-tab active" data-view="view-hot-numbers" onclick="switchView('view-hot-numbers', this)">
         <span class="tab-icon">🔥</span>
         <span class="tab-label">Calientes</span>
       </button>
